@@ -39,22 +39,20 @@ def main():
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     db_path = os.getenv("DATABASE_PATH", "trendbharat.db")
 
-    if not args.dry_run:
-        if not bot_token or not chat_id:
-            logger.error(
-                "\n=======================================================\n"
-                "CRITICAL ERROR: Telegram credentials are not configured!\n"
-                "- TELEGRAM_BOT_TOKEN: %s\n"
-                "- TELEGRAM_CHAT_ID: %s\n\n"
-                "If running on GitHub Actions:\n"
-                "1. Go to repository Settings -> Secrets and variables -> Actions\n"
-                "2. Click 'New repository secret'\n"
-                "3. Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID\n"
-                "=======================================================",
-                "Configured" if bot_token else "MISSING",
-                "Configured" if chat_id else "MISSING",
-            )
-            sys.exit(1)
+    has_telegram = bool(bot_token and chat_id)
+    if not args.dry_run and not has_telegram:
+        logger.warning(
+            "\n=======================================================\n"
+            "⚠️ NOTICE: Telegram credentials are not configured!\n"
+            "- TELEGRAM_BOT_TOKEN: %s\n"
+            "- TELEGRAM_CHAT_ID: %s\n\n"
+            "Posts will be rendered and saved to temp/daily_posts/ and uploaded to artifacts.\n"
+            "To receive them on Telegram, add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID\n"
+            "in your .env file or GitHub Repository Secrets.\n"
+            "=======================================================",
+            "Configured" if bot_token else "MISSING",
+            "Configured" if chat_id else "MISSING",
+        )
 
     db = DatabaseManager(db_path)
     notifier = TelegramDeliveryBot(bot_token, chat_id)
@@ -113,6 +111,12 @@ def main():
                 print(f"\n=================== CAPTION #{idx} ===================\n{caption}\n")
                 continue
 
+            if not has_telegram:
+                logger.info("Skipping Telegram delivery for post #%d (credentials not set).", idx)
+                db.record_run(today_str, story, post_index=idx, status="rendered_only")
+                delivered_count += 1
+                continue
+
             # Deliver Post Package to Telegram
             logger.info("Delivering Post #%d to Telegram...", idx)
             success = notifier.send_post_package(
@@ -132,7 +136,11 @@ def main():
                 logger.error("Failed to deliver post #%d to Telegram.", idx)
 
         if not args.dry_run:
-            logger.info("Daily pipeline completed: %d/%d posts delivered to Telegram!", delivered_count, len(stories))
+            if has_telegram:
+                msg = f"Daily pipeline completed: {delivered_count}/{len(stories)} posts delivered to Telegram!"
+            else:
+                msg = f"Daily pipeline completed: {delivered_count}/{len(stories)} posts saved to artifacts!"
+            logger.info(msg)
 
     except Exception as e:
         logger.exception("Pipeline crashed: %s", e)

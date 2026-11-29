@@ -38,19 +38,21 @@ class DatabaseManager:
     def check_post_completed(self, run_date: str, post_index: int = 1) -> bool:
         """Checks if a specific post index for a date has already been completed."""
         with self._conn() as conn:
-            row = conn.execute(
-                "SELECT id FROM daily_runs WHERE run_date = ? AND post_index = ? AND status = 'completed'",
-                (run_date, post_index),
-            ).fetchone()
+            query = (
+                "SELECT id FROM daily_runs WHERE run_date = ? AND post_index = ? "
+                "AND status IN ('completed', 'rendered_only')"
+            )
+            row = conn.execute(query, (run_date, post_index)).fetchone()
             return row is not None
 
     def check_all_completed_today(self, run_date: str, required_count: int = 3) -> bool:
         """Checks if all required daily posts have been completed."""
         with self._conn() as conn:
-            row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM daily_runs WHERE run_date = ? AND status = 'completed'",
-                (run_date,),
-            ).fetchone()
+            query = (
+                "SELECT COUNT(*) AS cnt FROM daily_runs WHERE run_date = ? "
+                "AND status IN ('completed', 'rendered_only')"
+            )
+            row = conn.execute(query, (run_date,)).fetchone()
             count = row["cnt"] if row else 0
             return count >= required_count
 
